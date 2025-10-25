@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Configurable Grid Builder (Exportable)</title>
+    <style>
+        :root {
+            --cell-size: 50px; /* default cell size */
+            --table-bgc: #ffffff;
+            --cell-bgc: #ffffff;
+            --border-color: #222;
+            --border-width: 1px;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+            margin: 0; padding: 16px; background:#f7f7fb; color:#111;
+        }
+
+        .app {
+            display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start;
+        }
+
+        .card { background:#fff; border:1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06);
+            padding: 14px; }
+        .card h2 { margin: 6px 0 10px; font-size: 18px; }
+        .row { display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin:10px 0; }
+        .row label { font-size: 12px; color:#555; }
+        input[type="number"], input[type="text"], textarea, select {
+            width: 100%; box-sizing: border-box; padding:10px; border-radius: 8px; border:1px solid #d1d5db; font: inherit; background:#fff;
+        }
+        input[type="range"] { width:100%; }
+        textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; width: 100%; resize: vertical; }
+        /* Expanded editor mode */
+        body.editors-expanded textarea { min-height: 360px; height: 60vh; }
+        button { cursor:pointer; border:1px solid #111827; background:#111827; color:#fff; padding:10px 12px; border-radius: 8px; font-weight:600; }
+        button.ghost { background:#fff; color:#111827; border-color:#d1d5db; }
+        .muted { color:#6b7280; font-size:12px; }
+        .spacer { height:10px; }
+
+        /* Grid styles */
+        #gridWrapper { display:inline-block; padding:12px; background:transparent; }
+        table#grid { border-collapse: collapse; background: var(--table-bgc); }
+        table#grid td { width: var(--cell-size); height: var(--cell-size); text-align: center; vertical-align: middle; background: var(--cell-bgc);
+            border: var(--border-width) solid var(--border-color); font-size: 14px; }
+
+        .toolbar { display:flex; gap:8px; flex-wrap: wrap; }
+
+        /* Fullscreen modal */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(17,24,39,.64); display:none; z-index: 1000; }
+        .modal-overlay[aria-hidden="false"] { display:block; }
+
+        .modal {
+            position: fixed; inset: 4vh 4vw;
+            background:#0b0c0f; color:#e5e7eb;
+            border-radius: 14px; border:1px solid #1f2937;
+            box-shadow: 0 10px 30px rgba(0,0,0,.35);
+            display: none; /* hidden by default */
+            flex-direction: column; z-index: 1001;
+        }
+        .modal[aria-hidden="false"] { display:flex; }
+
+        .modal-header { display:flex; align-items:center; justify-content: space-between; padding:10px 14px; border-bottom:1px solid #1f2937; }
+        .modal-header h3 { margin:0; font-size:16px; }
+        .modal-main { flex:1; display:grid; grid-template-columns: 1.2fr 1fr; gap:10px; padding:10px; min-height:0; }
+        .modal-pane { background:#0f1116; border:1px solid #1f2937; border-radius: 10px; display:flex; flex-direction: column; min-height:0; }
+        .pane-header { display:flex; gap:8px; align-items:center; padding:8px 10px; border-bottom:1px solid #1f2937; }
+        .pane-header .tabs { display:flex; gap:6px; }
+        .pane-header .tabs button { background:#111827; border:1px solid #1f2937; color:#e5e7eb; padding:6px 10px; border-radius: 8px; font-weight:600; cursor:pointer; }
+        .pane-header .tabs button[aria-selected="true"]{ background:#1f2937; }
+        .editor-wrap { position: relative; flex:1; display:flex; min-height:0; }
+        .editor-wrap textarea { width:100%; height:100%; border:0; outline:none; background:#0b0c0f; color:#e5e7eb; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size:13px; line-height:1.5; padding:12px 14px; resize:none; }
+        .modal-actions { padding:10px; border-top:1px solid #1f2937; display:flex; gap:8px; justify-content:flex-end; }
+        .modal .btn { cursor:pointer; border:1px solid #374151; background:#111827; color:#e5e7eb; padding:8px 12px; border-radius: 8px; font-weight:600; }
+        .modal .btn.primary { background:#2563eb; border-color:#1d4ed8; color:#fff; }
+        .modal .btn.ghost { background:transparent; }
+
+        .preview-wrap { flex:1; display:flex; flex-direction: column; min-height:0; }
+        .preview-body { padding:10px; overflow:auto; flex:1; }
+        .preview-body table.modal-grid { border-collapse: collapse; background:#fff; }
+        .preview-body table.modal-grid td { width:32px; height:32px; text-align:center; vertical-align:middle; border:1px solid #222; font-size: 12px; }
+
+        /* Focus outline */
+        .modal :focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+    </style>
+</head>
+<body>
+<div class="app">
+    <section class="card">
+        <h2>Grid Setup</h2>
+        <div class="row">
+            <div>
+                <label>Rows</label>
+                <input id="rows" type="number" min="1" max="200" value="10" />
+            </div>
+            <div>
+                <label>Columns</label>
+                <input id="cols" type="number" min="1" max="200" value="10" />
+            </div>
+        </div>
+
+        <div class="row">
+            <div>
+                <label>Cell size (px)</label>
+                <input id="cellSize" type="range" min="8" max="160" value="50" />
+            </div>
+            <div>
+                <label>Show numbers</label>
+                <select id="numbering">
+                    <option value="none">None</option>
+                    <option value="1toN" selected>1 → N</option>
+                    <option value="rowcol">Row,Col</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="toolbar">
+            <button id="buildBtn">Build / Rebuild</button>
+            <button id="clearBtn" class="ghost">Clear</button>
+        </div>
+
+        <div class="spacer"></div>
+        <h2>CSS Config</h2>
+        <p class="muted">Edit CSS snippets below. Click <b>Apply CSS</b> to update. The left block targets the <code>table#grid</code>, the right block targets each <code>td</code>.</p>
+        <div class="row">
+            <div>
+                <label>Table CSS</label>
+                <textarea id="tableCss">/* Example: background, outline frame, etc. */
+background: #ffffff; /* table background */
+/* outline: 2px solid #111;  add a frame if desired */
+</textarea>
+            </div>
+            <div>
+                <label>Cell CSS</label>
+                <textarea id="cellCss">/* Example: cell background, border, typography */
+background: #ffffff;
+border: 1px solid #222;
+font-weight: 600;
+</textarea>
+            </div>
+        </div>
+        <div class="toolbar">
+            <button id="applyCssBtn">Apply CSS</button>
+            <button id="resetCssBtn" class="ghost">Reset CSS</button>
+        </div>
+        <div class="toolbar">
+            <button id="toggleEditorsBtn" class="ghost" aria-pressed="false" title="Toggle editor height (Esc to exit)">Expand editors</button>
+            <button id="openCssFsBtn" class="ghost" title="Open full-screen CSS editor (Esc to close)">Fullscreen CSS Editor</button>
+        </div>
+
+        <div class="spacer"></div>
+        <h2>Export</h2>
+        <div class="toolbar">
+            <button id="exportPngBtn">Export PNG</button>
+            <button id="exportSvgBtn" class="ghost">Export SVG</button>
+        </div>
+        <p class="muted">Tip: Increase <b>Cell size</b> before exporting for higher resolution, or zoom your browser to 200%+.</p>
+    </section>
+
+    <section class="card">
+        <h2>Preview</h2>
+        <div id="gridWrapper">
+            <table id="grid" aria-label="Grid"></table>
+        </div>
+    </section>
+</div>
+
+<!-- Fullscreen CSS Editor Modal -->
+<div id="cssFsOverlay" class="modal-overlay" aria-hidden="true"></div>
+<div id="cssFsModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="cssFsTitle">
+    <div class="modal-header">
+        <h3 id="cssFsTitle">Fullscreen CSS Editor</h3>
+        <div class="toolbar">
+            <button id="fsApplyBtn" class="btn">Apply (Ctrl/Cmd+S)</button>
+            <button id="fsCloseBtn" class="btn ghost">Close (Esc)</button>
+        </div>
+    </div>
+    <div class="modal-main">
+        <div class="modal-pane" aria-label="CSS editor">
+            <div class="pane-header">
+                <div class="tabs">
+                    <button id="tabTableCss" aria-selected="true">Table CSS</button>
+                    <button id="tabCellCss" aria-selected="false">Cell CSS</button>
+                </div>
+            </div>
+            <div class="editor-wrap">
+                <textarea id="fsEditor" spellcheck="false" aria-label="CSS editor"></textarea>
+            </div>
+        </div>
+        <div class="modal-pane" aria-label="Live preview">
+            <div class="pane-header">
+                <strong>Preview</strong>
+                <span class="muted" style="margin-left:6px">(Sample grid, styles applied here only)</span>
+            </div>
+            <div class="preview-wrap">
+                <div class="preview-body">
+                    <style id="fsPreviewStyle"></style>
+                    <table class="modal-grid" aria-label="Preview grid"></table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-actions">
+        <button id="fsApplyCloseBtn" class="btn primary">Apply & Close</button>
+        <button id="fsCloseBottomBtn" class="btn ghost">Close</button>
+    </div>
+</div>
+
+<!-- html-to-image (CDN) for exporting DOM to PNG/SVG -->
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
+
+<script src="index.js"></script>
+</body>
+</html>
